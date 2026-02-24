@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+pydantic
+yfinance
+GoogleNews
+pandas
+numpy
+scikit-learn
+nltk
+customtkinter
+matplotlib
+packaging
+mplfinance
