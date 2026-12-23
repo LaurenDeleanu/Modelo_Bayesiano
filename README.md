@@ -1,53 +1,47 @@
-# Predictor Bayesiano de Acciones 
+# Predictor Bayesiano
 
-Este proyecto implementa un modelo de predicción de precios de acciones basado en **Inferencia Bayesiana** , combinado con **Análisis de Sentimiento** de noticias en tiempo real y métricas de **Volumen Relativo**.
+Aplicación web que predice el cierre de la próxima vela de un activo. Dice entre qué precios es probable que cierre (rangos del 68 % y del 95 %), no hacia dónde irá: en las pruebas, la dirección no superó al azar. Usa un motor bayesiano que aprende la volatilidad de cada activo y cómo influye el volumen. Las noticias se muestran y se registran, pero no alteran la predicción (ver más abajo).
 
-## aracterísticas
+El rango está bien calibrado; la dirección (sube o baja) no supera al azar. La propia web muestra la evaluación de cada activo.
 
-- **Motor Bayesiano**: Actualiza dinámicamente las creencias sobre el precio basadas en la volatilidad del mercado.
-- **Análisis de Sentimiento**: Utiliza procesamiento de lenguaje natural (NLP) para evaluar el impacto de las noticias en la tendencia del precio.
-- **Ponderación por Volumen**: Ajusta la confianza de las predicciones según el volumen de negociación.
-- **Interfaz Dual**: 
-    - **App de Escritorio**: Construida con `customtkinter` para una experiencia moderna y profesional.
-    - **Web API & Dashboard**: API rápida con `FastAPI` y visualización interactiva con `Streamlit`.
-- **Soporte Multi-Activo**: Analiza acciones (KO, NVDA, PEP), índices (SPY), criptomonedas (BTC) y materias primas (Oro, Petróleo).
-
-## Instalación
-
-1. Clona el repositorio:
-   ```bash
-   git clone https://github.com/LaurenDeleanu/Modelo_Bayesiano
-   cd Modelo_Bayesiano
-   ```
-
-2. Instala las dependencias:
-   ```bash
-   pip install -r requirements.txt
-   ```
+Proyecto experimental: no es asesoramiento financiero.
 
 ## Uso
 
-### Aplicación de Escritorio
-Ejecuta la versión más completa y visual:
+En Windows, ejecuta `run_system.bat`. La primera vez crea el entorno e instala las dependencias. Después abre http://localhost:8000.
+
+A mano:
+
 ```bash
-python desktop_app.py
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m uvicorn api:app --port 8000
 ```
 
-### Versión Web (API + Dashboard)
-1. Inicia la API:
-   ```bash
-   uvicorn api:app --reload
-   ```
-2. Inicia el Dashboard de Streamlit:
-   ```bash
-   streamlit run app.py
-   ```
+Pruebas: `.venv\Scripts\python -m pytest tests`
 
-## Estructura del Proyecto
+## Estructura
 
-- `src/`: Lógica central del motor bayesiano, modelos de sentimiento y obtención de datos.
-- `data/`: Almacenamiento de modelos entrenados (Random Forest, TF-IDF).
-- `desktop_app.py`: Aplicación GUI moderna.
-- `api.py`: Servidor backend de predicción.
-- `app.py`: Interfaz web interactiva.
-- `main.py`: Scripts de backtesting y validación.
+- `api.py`: servidor FastAPI. Sirve la web y la API (documentada en `/docs`).
+- `web/`: interfaz en HTML, CSS y JavaScript, sin compilación.
+- `src/return_engine.py`: motor bayesiano sobre rendimientos.
+- `src/predictor.py`: predicción y evaluación vela a vela.
+- `src/live_data.py`, `src/fetch_news.py`: precios y noticias de Yahoo Finance.
+- `src/sentiment_model.py`, `src/train_kaggle.py`: clasificador de titulares. Se reentrena solo si el modelo guardado falta o no es compatible.
+- `src/journal.py`: registro diario de noticias, predicciones y resultados.
+- `src/news_db.py`, `src/news_effect.py`: base de datos de noticias y medida de su efecto.
+- `scripts/range_study.py`: estudio con el que se ajustó el ancho del rango del 68 %.
+- `scripts/import_news.py`, `scripts/news_study.py`: importación del histórico y estudio.
+- `tests/`: pruebas automáticas, sin conexión.
+
+## Noticias
+
+`data/registro.db` (SQLite) guarda unos 86.000 titulares de 2009 a 2023 y los que se recogen cada día.
+
+- **Estudio histórico:** `.venv\Scripts\python -m scripts.news_study`. Una noticia claramente buena o mala mueve el precio el mismo día, pero no deja efecto en la sesión siguiente.
+- **Verificación con noticias nuevas:** el registro se actualiza al abrir la web y cada hora. Para una pasada suelta, ejecuta `registrar_noticias.bat`. Conviene hacerlo al menos una vez por semana: Yahoo solo ofrece noticias recientes y las anteriores se pierden.
+- **Rehacer el histórico:** `.venv\Scripts\python -m scripts.import_news`. Procede de [FNSPID](https://huggingface.co/datasets/Zihan1004/FNSPID), con licencia CC BY-NC 4.0: solo uso no comercial. La base de datos no se sube al repositorio.
+
+## Versión anterior
+
+`desktop_app.py` (escritorio), `app.py` (Streamlit), `main.py` y `analysis/` se conservan, junto con su motor (`src/bayesian_engine.py`). Necesitan `requirements-desktop.txt`.

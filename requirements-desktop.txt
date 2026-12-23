@@ -1,0 +1,11 @@
+# Solo para las interfaces antiguas (desktop_app.py, app.py) y los scripts de análisis
+-r requirements.txt
+customtkinter
+matplotlib
+mplfinance
+packaging
+nltk
+seaborn
+streamlit
+plotly
+requests

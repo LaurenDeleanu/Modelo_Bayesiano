@@ -1,22 +1,16 @@
 @echo off
 cd /d "%~dp0"
-echo Starting Bayesian Stock Predictor System (Desktop Mode)...
 
-
-set "VENV_PATH=..\venv\Scripts\activate.bat"
-
-if exist "%VENV_PATH%" (
-    echo Activating Virtual Environment...
-    call "%VENV_PATH%"
-) else (
-    echo Warning: Virtual Environment not found. Using global python.
+if not exist ".venv\Scripts\python.exe" (
+    echo Preparando el entorno por primera vez...
+    python -m venv .venv || goto :error
+    ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :error
 )
 
-echo Launching Desktop Application...
-python desktop_app.py
+echo Abre http://localhost:8000 en el navegador. Ctrl+C para detener.
+".venv\Scripts\python.exe" -m uvicorn api:app --port 8000 || goto :error
+exit /b 0
 
-if %errorlevel% neq 0 (
-    echo Error launching application.
-    pause
-)
-
+:error
+echo No se pudo iniciar la aplicacion.
+pause

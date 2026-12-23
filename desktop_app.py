@@ -202,7 +202,7 @@ class ModernBayesianApp(ctk.CTk):
             sentiment_label = "Neutral"
             
             if not news.empty and self.model_loaded:
-                titles = news['clean_title'].clip(0, 200).tolist() # Limitar cadenas
+                titles = news['clean_title'].str.slice(0, 200).tolist() # Limitar cadenas
                 if titles:
                     raw_scores = self.sm.predict_sentiment(titles)
                     score = float(np.mean(raw_scores))

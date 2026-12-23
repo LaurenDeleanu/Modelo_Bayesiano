@@ -1,123 +1,199 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-import pandas as pd
+import json
+import re
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Event, Lock, Thread
+from typing import Literal
+
 import numpy as np
-from datetime import datetime
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
 
-# Importar nuestros módulos
+from src import journal
 from src.live_data import LiveDataProvider
-from src.sentiment_model import SentimentModel
-from src.bayesian_engine import BayesianEngine
+from src.news_db import connect
+from src.predictor import WARMUP, evaluate, forecast, sentiment_label, walk_forward
+from src.sentiment_model import load_sentiment_model
 
-app = FastAPI(title="API del Predictor de Acciones Bayesiano")
+ROOT = Path(__file__).parent
 
-# Carga global del modelo de ML (Eficiente)
-sm = SentimentModel()
-# Intentar cargar el mejor modelo
-if sm.load_model("data/rf_model_kaggle.pkl", "data/tfidf_kaggle.pkl"):
-    print("API: Modelo de Sentimiento Kaggle cargado")
-elif sm.load_model("data/rf_model.pkl", "data/tfidf.pkl"):
-    print("API: Modelo de Sentimiento predeterminado cargado")
-else:
-    print("API: Advertencia - No se cargó ningún modelo de sentimiento")
+Interval = Literal["1d", "1h", "15m"]
+HISTORY_DAYS = {"1d": 1095, "1h": 180, "15m": 59}  # con lo que aprende el motor antes de predecir
+WARMUP_DAYS = {"1d": 365, "1h": 90, "15m": 20}     # historia previa al periodo evaluado
+CHART_CANDLES = 60
+# Yahoo limita el histórico intradía: 730 días en 1h y 60 en 15m.
+MAX_BACKTEST_DAYS = {"1d": 3650, "1h": 729, "15m": 59}
+MIN_CANDLES = 60
 
-class PredictionResponse(BaseModel):
-    ticker: str
-    current_price: float
-    predicted_price: float
-    confidence_interval: float # Sigma (Intervalo de confianza)
-    sentiment_score: float
-    sentiment_label: str
-    volume_analysis: str
-    timestamp: str
+ASSETS = [
+    {"ticker": "KO", "name": "Coca-Cola", "group": "Baja volatilidad"},
+    {"ticker": "JNJ", "name": "Johnson & Johnson", "group": "Baja volatilidad"},
+    {"ticker": "PEP", "name": "PepsiCo", "group": "Baja volatilidad"},
+    {"ticker": "SPY", "name": "S&P 500", "group": "Baja volatilidad"},
+    {"ticker": "GC=F", "name": "Oro", "group": "Materias primas"},
+    {"ticker": "SI=F", "name": "Plata", "group": "Materias primas"},
+    {"ticker": "CL=F", "name": "Petróleo", "group": "Materias primas"},
+    {"ticker": "NVDA", "name": "NVIDIA", "group": "Alta volatilidad"},
+    {"ticker": "BTC-USD", "name": "Bitcoin", "group": "Alta volatilidad"},
+]
 
-@app.get("/")
-def home():
-    return {"status": "online", "message": "La API del Predictor Bayesiano está en funcionamiento."}
+state = {"sentiment": None}
 
-@app.get("/predict/{ticker}", response_model=PredictionResponse)
-def predict_stock(ticker: str):
-    """
-    Orquesta el pipeline de predicción para un ticker específico.
-    """
-    try:
-        # 1. Obtener Datos
-        provider = LiveDataProvider(ticker)
-        market_data = provider.get_market_data(lookback_days=60) # Necesario para la Media Móvil de Volumen
-        news_data = provider.get_latest_news()
-        
-        if market_data.empty:
-            raise HTTPException(status_code=404, detail="No se encontraron datos de mercado")
-            
-        last_row = market_data.iloc[-1]
-        current_price = float(last_row['Close'])
-        current_vol_rel = float(last_row['RelativeVol'])
-        
-        # 2. Analizar Sentimiento
-        sentiment_score = 3.0 # Neutral
-        if not news_data.empty:
-            titles = news_data['clean_title'].tolist()
-            if titles:
-                scores = sm.predict_sentiment(titles)
-                sentiment_score = float(np.mean(scores))
-       
-        
-        # Mejor enfoque: Ejecutar bucle de actualización (update) por los últimos 30 días para estabilizar Sigma.
-        initial_price = market_data.iloc[0]['Close']
-        engine = BayesianEngine(initial_price=initial_price)
-        
-        # Bucle de Calentamiento (Warmup)
-        # Nota: Simulamos sentimiento previo para el calentamiento
-        for i in range(len(market_data) - 1):
-             # Observamos el precio en i, predecimos i+1
-             obs_price = market_data.iloc[i]['Close']
-             rel_vol = market_data.iloc[i]['RelativeVol']
-             
-             # Actualizar creencia
-             engine.update(obs_price, relative_volume=rel_vol)
-             
-          
-             
-             # Calentamiento Simple: Solo Actualizar.
-             # Nota: predict_next añade varianza del proceso. Deberíamos llamarlo.
-             engine.predict_next(sentiment_score=3, prev_sentiment_score=3, relative_volume=rel_vol)
-             engine.update(obs_price, relative_volume=rel_vol)
 
-       
-        
-        # Una última actualización con la última vela cerrada
-        engine.update(current_price, relative_volume=current_vol_rel)
-        
-        # 4. Predicción Final
-        # Utilizamos el sentimiento FRESCO para la predicción FUTURA
-        pred_mu, pred_sigma_sq = engine.predict_next(
-            sentiment_score=sentiment_score,
-            prev_sentiment_score=3, # Limitación: no rastreamos historial de sentimiento en esta API simplificada
-            relative_volume=current_vol_rel
-        )
-        
-        sigma = np.sqrt(pred_sigma_sq)
-        
-        # Interpretación
-        vol_msg = "Alto" if current_vol_rel > 1.2 else "Normal/Bajo"
-        sent_msg = "Alcista" if sentiment_score > 3.5 else "Bajista" if sentiment_score < 2.5 else "Neutral"
-        
-        return PredictionResponse(
-            ticker=ticker.upper(),
-            current_price=round(current_price, 2),
-            predicted_price=round(pred_mu, 2),
-            confidence_interval=round(sigma, 2),
-            sentiment_score=round(sentiment_score, 2),
-            sentiment_label=sent_msg,
-            volume_analysis=f"{vol_msg} ({current_vol_rel:.2f}x)",
-            timestamp=datetime.now().isoformat()
-        )
+def journal_loop(stop):
+    """Actualiza el registro al arrancar y cada hora mientras el servidor siga abierto."""
+    while state["sentiment"] and not stop.is_set():
+        try:
+            print("Registro:", journal.run(state["sentiment"]))
+        except Exception as e:
+            print(f"El registro ha fallado: {e!r}")
+        stop.wait(3600)
 
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+
+@asynccontextmanager
+async def lifespan(_):
+    state["sentiment"] = load_sentiment_model()
+    stop = Event()
+    Thread(target=journal_loop, args=(stop,), daemon=True).start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="Predictor Bayesiano", lifespan=lifespan)
+
+_cache = {}
+_cache_lock = Lock()
+
+
+def cached(key, ttl, load):
+    now = time.monotonic()
+    with _cache_lock:
+        for old in [k for k, (expires, _) in _cache.items() if expires <= now]:
+            del _cache[old]
+        if key in _cache:
+            return _cache[key][1]
+    value = load()
+    with _cache_lock:
+        _cache[key] = (time.monotonic() + ttl, value)
+    return value
+
+
+def clean_ticker(ticker):
+    ticker = ticker.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9.^=\-]{1,15}", ticker):
+        raise HTTPException(400, "El ticker no es válido.")
+    return ticker
+
+
+def load_market(ticker, interval, days):
+    def load():
+        try:
+            return LiveDataProvider(ticker).get_market_data(days, interval)
+        except ValueError:
+            raise HTTPException(404, f"Yahoo Finance no tiene datos de {ticker} en este intervalo.")
+        except Exception as e:
+            print(f"Error de mercado en {ticker}: {e!r}")
+            raise HTTPException(502, "Yahoo Finance no responde. Prueba de nuevo en unos segundos.")
+
+    df = cached(("market", ticker, interval, days), 60, load)
+    if len(df) < MIN_CANDLES:
+        raise HTTPException(422, f"Solo hay {len(df)} velas de {ticker}: no bastan para el modelo.")
+    if (df["Close"] <= 0).any():
+        raise HTTPException(422, f"{ticker} cotizó a cero o en negativo en este periodo y el modelo no lo admite. Prueba uno más corto.")
+    return df
+
+
+def score_news(ticker):
+    news = cached(("news", ticker), 600, lambda: LiveDataProvider(ticker).get_latest_news())
+    model = state["sentiment"]
+    if news.empty or model is None:
+        return []
+    scores = model.predict_sentiment(news["title"].tolist())
+    return [
+        {
+            "title": row.title,
+            "source": row.source,
+            "link": row.link,
+            "published": row.datetime.isoformat(),
+            "score": float(score),
+        }
+        for row, score in zip(news.itertuples(), scores)
+    ]
+
+
+@app.get("/api/assets")
+def assets():
+    return ASSETS
+
+
+@app.get("/api/predict/{ticker}")
+@app.get("/predict/{ticker}", include_in_schema=False)  # ruta antigua, la usa app.py
+def predict(ticker: str, interval: Interval = "1d"):
+    ticker = clean_ticker(ticker)
+    df = load_market(ticker, interval, HISTORY_DAYS[interval])
+    news = score_news(ticker)
+    sentiment = float(np.mean([n["score"] for n in news])) if news else 3.0
+    prediction = forecast(df, df.attrs["last_open"])
+    volume = float(df["RelativeVol"].iloc[-1])
+
+    return {
+        "ticker": ticker,
+        "interval": interval,
+        "current_price": float(df["Close"].iloc[-1]),
+        **prediction,
+        "sentiment_score": sentiment,
+        "sentiment_label": sentiment_label(sentiment),
+        "sentiment_available": state["sentiment"] is not None,
+        "relative_volume": volume,
+        "volume_analysis": f"{'Alto' if volume > 1.2 else 'Normal/Bajo'} ({volume:.2f}x)",
+        "last_candle_open": df.attrs["last_open"],
+        "candles": [
+            {"t": i.isoformat(), "o": r.Open, "h": r.High, "l": r.Low, "c": r.Close, "v": float(r.Volume)}
+            for i, r in zip(df.index[-CHART_CANDLES:], df.tail(CHART_CANDLES).itertuples())
+        ],
+        "news": news,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/api/backtest/{ticker}")
+def backtest(ticker: str, interval: Interval = "1d", days: int = Query(365, ge=5)):
+    ticker = clean_ticker(ticker)
+    if days > MAX_BACKTEST_DAYS[interval]:
+        raise HTTPException(400, f"El máximo para {interval} es {MAX_BACKTEST_DAYS[interval]} días.")
+    history = min(days + WARMUP_DAYS[interval], MAX_BACKTEST_DAYS[interval])
+    df = load_market(ticker, interval, history)
+    if df.attrs["last_open"]:
+        df = df.iloc[:-1]
+    _, steps = walk_forward(df, since=pd.Timestamp.now(tz=df.index.tz) - pd.Timedelta(days=days))
+    if len(steps) < WARMUP:
+        raise HTTPException(422, f"Solo hay {len(steps)} velas de {ticker} en este periodo: no bastan para evaluarlo.")
+    return {
+        "ticker": ticker,
+        "interval": interval,
+        "metrics": evaluate(steps),
+        "series": [
+            {"t": i.isoformat(), "prev": r.prev, "actual": r.actual, "predicted": r.predicted, "low": r.low, "high": r.high}
+            for i, r in zip(steps.index, steps.itertuples())
+        ],
+    }
+
+
+@app.get("/api/news-effect")
+def news_effect():
+    """Lo que dice el histórico sobre las noticias y cómo va la verificación con datos nuevos."""
+    study = ROOT / "data" / "estudio_noticias.json"
+    with connect() as db:
+        live = journal.progress(db)
+    return {"study": json.loads(study.read_text(encoding="utf-8")) if study.exists() else None, "live": live}
+
+
+app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+    uvicorn.run(app, host="127.0.0.1", port=8000)

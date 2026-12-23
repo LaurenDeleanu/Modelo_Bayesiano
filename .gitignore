@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+# Titulares de terceros (FNSPID es de uso no comercial): no publicar
+data/registro.db
+data/registro.log
+# Estudio de Fibonacci: sin efecto demostrado, se conserva solo en local
+scripts/fib_study.py
+tests/test_fibonacci.py
+data/estudio_fibonacci.json
+# Se generan solos: el clasificador se reentrena si falta
+data/rf_model_kaggle.pkl
+data/tfidf_kaggle.pkl
+.claude/
