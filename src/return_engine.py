@@ -7,6 +7,7 @@ del ruido es desconocida y cambia con el tiempo, y se actualiza con fórmulas co
   - la memoria de la volatilidad (`discount`),
   - lo que explica la media: nada, una deriva constante o el rendimiento anterior,
   - cuánto anticipa el volumen de una vela la volatilidad de la siguiente.
+En intradía aprende además a qué horas se mueve más el activo (scripts/hour_study.py).
 Cada modelo pesa según lo bien que haya predicho las velas pasadas, así que nada se fija a mano
 por activo. La predicción es una mezcla de distribuciones t de Student.
 
@@ -30,6 +31,7 @@ PRIOR_COEF_VAR = 0.05**2   # a priori la media explica muy poco: ~5 % de una des
 WEIGHT_MEMORY = 0.99       # olvido de los pesos, para poder cambiar de modelo con el tiempo
 RANGE_MEMORY = 1000        # velas recientes con las que se corrige el rango del 68 %
 RANGE_PRIOR = (np.arange(50) + 0.5) / 50  # equivale a 50 velas en las que el motor acierta justo lo debido
+SEASON_PRIOR_COUNT = 10    # fuerza de la creencia inicial "la hora del día no importa"
 GAP_PRIOR_COUNT = 5        # fuerza de la creencia inicial "un hueco no aporta volatilidad extra"
 
 
@@ -70,7 +72,8 @@ class Forecast:
 
 
 class ReturnEngine:
-    def __init__(self, initial_variance, discounts=DISCOUNTS, means=MEANS, volume_exponents=VOLUME_EXPONENTS):
+    def __init__(self, initial_variance, discounts=DISCOUNTS, means=MEANS, volume_exponents=VOLUME_EXPONENTS,
+                 season_prior=SEASON_PRIOR_COUNT):
         bank = list(product(discounts, means, volume_exponents))
         self.discount = np.array([b[0] for b in bank])
         self.kind = np.array([b[1] for b in bank])
@@ -84,18 +87,36 @@ class ReturnEngine:
         self.gap_ratio = 1.0
         self.gap_count = GAP_PRIOR_COUNT
         self.needed = deque(maxlen=RANGE_MEMORY)  # rango central que habría bastado para contener cada cierre
+        self.season_prior = season_prior
+        self.moves = {}      # por hora del día: suma y número de movimientos, en desviaciones típicas
+        self.all_moves = [0.8 * 20, 20]
         self.last_z = 0.0
         self.last_volume = 1.0
 
-    def _design(self, gap):
+    def _season(self, gap, slot):
+        """
+        Cuánta varianza tiene de más o de menos esta hora del día. Con pocos datos se queda cerca de 1.
+        Las velas que abren tras un cierre no cuentan: de ellas ya se ocupa `gap_ratio`.
+        """
+        if self.season_prior is None or gap or slot is None:  # None: motor sin hora, para los estudios
+            return 1.0
+        typical = self.all_moves[0] / self.all_moves[1]
+        total, count = self.moves.get(slot, (0.0, 0))
+        return ((self.season_prior + total / typical) / (self.season_prior + count)) ** 2
+
+    def _design(self, gap, slot):
         """Escala conocida de antemano y regresor de cada modelo para la próxima vela."""
-        scale2 = np.clip(self.last_volume, 0.2, 5.0) ** self.exponent * (self.gap_ratio if gap else 1.0)
+        scale2 = (np.clip(self.last_volume, 0.2, 5.0) ** self.exponent * (self.gap_ratio if gap else 1.0)
+                  * self._season(gap, slot))
         x = np.where(self.kind == "drift", 1.0, np.where(self.kind == "momentum", self.last_z, 0.0))
         return scale2, x
 
-    def predict(self, gap=False):
-        """`gap`: la próxima vela abre tras un cierre de mercado (solo relevante en intradía)."""
-        scale2, x = self._design(gap)
+    def predict(self, gap=False, slot=None):
+        """
+        Solo relevante en intradía: `gap` indica que la próxima vela abre tras un cierre de mercado y
+        `slot`, su hora del día.
+        """
+        scale2, x = self._design(gap, slot)
         sd = np.sqrt(self.var * scale2)
         return Forecast(self.weights, self.coef * x * sd, sd * np.sqrt(1 + self.coef_var * x**2), self.dof)
 
@@ -104,10 +125,10 @@ class ReturnEngine:
         level = np.quantile(np.r_[RANGE_PRIOR, self.needed], 0.68)
         return forecast.quantile((1 - level) / 2), forecast.quantile((1 + level) / 2)
 
-    def update(self, r, relative_volume=1.0, gap=False):
-        forecast = self.predict(gap)
+    def update(self, r, relative_volume=1.0, gap=False, slot=None):
+        forecast = self.predict(gap, slot)
         self.needed.append(abs(2 * forecast.cdf(r) - 1))
-        scale2, x = self._design(gap)
+        scale2, x = self._design(gap, slot)
 
         logs = WEIGHT_MEMORY * np.log(self.weights) + forecast.log_densities(r)
         weights = np.exp(logs - logs.max())
@@ -118,6 +139,11 @@ class ReturnEngine:
             base = float(self.weights @ (self.var * scale2)) / self.gap_ratio
             self.gap_ratio = (self.gap_ratio * self.gap_count + r**2 / base) / (self.gap_count + 1)
             self.gap_count += 1
+        elif self.season_prior is not None and slot is not None:
+            move = abs(r) / np.sqrt(float(self.weights @ (self.var * scale2)) / self._season(gap, slot))
+            total, count = self.moves.get(slot, (0.0, 0))
+            self.moves[slot] = (total + move, count + 1)
+            self.all_moves = [self.all_moves[0] + move, self.all_moves[1] + 1]
 
         q = 1 + self.coef_var * x**2
         error = r / np.sqrt(self.var * scale2) - self.coef * x   # en desviaciones típicas

@@ -27,6 +27,19 @@ def _gaps(index):
     return (elapsed > 1.5 * typical).to_numpy()
 
 
+def _slots(index):
+    """Hora del día de cada vela intradía, en minutos y en el horario de su mercado."""
+    if index.to_series().diff().median() >= pd.Timedelta(hours=20):
+        return [None] * len(index)
+    return (index.hour * 60 + index.minute).tolist()
+
+
+def _next_slot(slots):
+    """La hora que más veces ha seguido a la de la última vela."""
+    following = [after for before, after in zip(slots, slots[1:]) if before == slots[-1]]
+    return max(set(following), key=following.count) if following else None
+
+
 def _next_is_gap(index, gaps):
     """¿Suele cerrar el mercado tras una vela con la hora de la última?"""
     same_hour = index[:-1].time == index[-1].time()
@@ -45,7 +58,7 @@ def walk_forward(df, since=None):
         raise ValueError("No hay velas suficientes.")
     volumes = df["RelativeVol"].to_numpy(dtype=float)
     returns = np.diff(np.log(closes), prepend=np.log(closes[0]))
-    gaps = _gaps(df.index)
+    gaps, slots = _gaps(df.index), _slots(df.index)
     first_scored = WARMUP + 1
     if since is not None:
         first_scored = max(first_scored, int((df.index < since).sum()))
@@ -54,10 +67,10 @@ def walk_forward(df, since=None):
     rows = []
     for i in range(WARMUP + 1, len(closes)):
         if i >= first_scored:
-            f, prev = engine.predict(gaps[i]), closes[i - 1]
+            f, prev = engine.predict(gaps[i], slots[i]), closes[i - 1]
             low, high = (prev * np.exp(q) for q in engine.range_68(f))
             rows.append((prev, closes[i], prev * np.exp(f.mean), low, high, 1 - f.cdf(0), f.cdf(returns[i])))
-        engine.update(returns[i], volumes[i], gaps[i])
+        engine.update(returns[i], volumes[i], gaps[i], slots[i])
     columns = ["prev", "actual", "predicted", "low", "high", "prob_up", "percentile"]
     return engine, pd.DataFrame(rows, columns=columns, index=df.index[len(df) - len(rows):])
 
@@ -86,7 +99,7 @@ def forecast(df, last_open=False):
     Si esa última vela sigue abierta, el motor no aprende de ella: aún está incompleta.
     """
     engine, _ = walk_forward(df.iloc[:-1] if last_open else df, since=df.index[-1])
-    f = engine.predict(_next_is_gap(df.index, _gaps(df.index)))
+    f = engine.predict(_next_is_gap(df.index, _gaps(df.index)), _next_slot(_slots(df.index)))
     price = float(df["Close"].iloc[-1])
     return {
         "predicted_price": price * float(np.exp(f.mean)),

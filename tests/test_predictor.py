@@ -74,6 +74,15 @@ def test_overnight_gap_widens_range():
     assert width(forecast(at_close)) > 2 * width(forecast(at_close.iloc[:-1]))
 
 
+def test_learns_busy_hours():
+    """Un mercado continuo que se mueve el triple a las 15:00."""
+    index = pd.date_range("2025-06-01", periods=24 * 90, freq="h")
+    df = candles(24 * 90, vol=np.where(index.hour == 15, 0.006, 0.002), freq="h")
+    width = lambda f: f["range_68"][1] / f["range_68"][0] - 1
+    until = lambda hour: df[: df.index.get_loc(df.index[df.index.hour == hour][-1]) + 1]
+    assert width(forecast(until(14))) > 2 * width(forecast(until(12)))  # prevén las 15:00 y las 13:00
+
+
 def test_flat_and_negative_prices():
     assert np.isfinite(forecast(candles(vol=0))["predicted_price"])
     with pytest.raises(ValueError):

@@ -30,9 +30,13 @@ Pruebas: `.venv\Scripts\python -m pytest tests`
 - `src/sentiment_model.py`, `src/train_kaggle.py`: clasificador de titulares. Se reentrena solo si el modelo guardado falta o no es compatible.
 - `src/journal.py`: registro diario de noticias, predicciones y resultados.
 - `src/news_db.py`, `src/news_effect.py`: base de datos de noticias y medida de su efecto.
-- `scripts/range_study.py`: estudio con el que se ajustó el ancho del rango del 68 %.
+- `scripts/range_study.py`, `scripts/hour_study.py`: estudios con los que se ajustó el ancho del rango del 68 % y se añadió la hora del día.
 - `scripts/import_news.py`, `scripts/news_study.py`: importación del histórico y estudio.
 - `tests/`: pruebas automáticas, sin conexión.
+
+## Patrones de velas
+
+`.venv\Scripts\python -m scripts.pattern_study` busca 24 patrones clásicos (`src/patterns.py`) en 18 activos, guarda cada aparición y lo que hizo el precio en las 10 velas siguientes en `data/patrones.db`, y prueba a añadirlos al motor. Ninguno anticipa la dirección. Algunos anticipan movimientos algo mayores o menores, pero tan poco que el motor no mejora: no los usa.
 
 ## Noticias
 

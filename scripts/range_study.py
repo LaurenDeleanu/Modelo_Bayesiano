@@ -18,6 +18,8 @@ que ya acertaba lo debido, empeoró un 0,3 %. Segundo intento, el que queda aqu�
 mejoraba con los datos antiguos. Como los datos recientes de los 9 activos ya estaban vistos, la decisión se toma con
 otros 9 activos que no se habían usado (FRESH) y las mismas reglas.
 
+El motor aprende hoy además la hora del día (hour_study.py). Este estudio es anterior y se hizo sin ella: aquí no se usa.
+
 Uso: python -m scripts.range_study   ->  data/estudio_rango.json
 """
 import json
@@ -61,7 +63,7 @@ def run(df):
     """Por vela: rendimiento, rango central que lo contiene y límites previstos para cada nivel de GRID."""
     returns = np.diff(np.log(df["Close"].to_numpy()), prepend=np.log(df["Close"].iloc[0]))
     volume, gaps = df["RelativeVol"].to_numpy(), _gaps(df.index)
-    engine = ReturnEngine(max(np.var(returns[1:WARMUP + 1]), 1e-12))
+    engine = ReturnEngine(max(np.var(returns[1:WARMUP + 1]), 1e-12), season_prior=None)
     needed, low, high, std = [], [], [], []
     for i in range(WARMUP + 1, len(df)):
         f = engine.predict(gaps[i])
