@@ -74,6 +74,20 @@
     <details open><summary>Últimas predicciones de este activo</summary><div class="scroll"><table id="record-rows"><thead><tr><th>Vela</th><th>Se predijo</th><th>Rango del 77,5 %</th><th>Cierre real</th><th>Fue</th><th>Dirección</th><th>Rango</th></tr></thead><tbody></tbody></table></div></details>
   </section>
 
+  <section id="robot" hidden>
+    <h3>Prueba en cuenta demo de cTrader</h3>
+    <p id="robot-verdict"></p>
+    <div class="figures">
+      <div><h3>Resultado</h3><strong id="robot-net">–</strong><p id="robot-percent"></p></div>
+      <div><h3>Operaciones cerradas</h3><strong id="robot-trades">–</strong><p id="robot-winners"></p></div>
+      <div><h3>Última conexión</h3><strong id="robot-seen">–</strong><p id="robot-note"></p></div>
+    </div>
+    <div id="robot-curve" class="chart"></div>
+    <div class="scroll"><table id="robot-symbols"><thead><tr><th>Símbolo</th><th>Velas</th><th>Dentro del rango</th><th>Dirección</th><th>Diferencial</th><th>Deslizamiento</th><th>Operaciones</th><th>Comisiones</th><th>Neto</th></tr></thead><tbody></tbody></table></div>
+    <p class="note">El diferencial es la distancia entre los precios de compra y de venta. El deslizamiento es cuánto empeoró el precio desde que el robot dio la orden. Ambos en puntos básicos (1 = 0,01 %).</p>
+    <details><summary>Últimas operaciones</summary><div class="scroll"><table id="robot-rows"><thead><tr><th>Cierre</th><th>Símbolo</th><th>Lado</th><th>Entrada</th><th>Salida</th><th>Neto</th></tr></thead><tbody></tbody></table></div></details>
+  </section>
+
   <section>
     <h3>Noticias de las últimas 48 horas</h3>
     <ul id="news"></ul>

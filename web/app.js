@@ -1,4 +1,4 @@
-import { candleChart, lineChart } from "./charts.js";
+import { candleChart, equityChart, lineChart } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
 const PERIODS = {
@@ -212,6 +212,34 @@ async function loadRecord() {
   }
 }
 
+function renderRobot(d) {
+  $("robot").hidden = !d.started;
+  if (!d.started) return;
+  const { all, currency, expected } = d, when = (iso) => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const money = (v) => `${v < 0 ? "−" : v > 0 ? "+" : ""}${plain(Math.abs(v))} ${currency}`, points = (v) => v === null ? "–" : plain(v);
+  const change = d.start_balance ? (d.equity / d.start_balance - 1) * 100 : 0;
+  const week = expected?.account_week.map((v) => `${v < 0 ? "−" : "+"}${plain(Math.abs(v))}\u00a0%`);
+  const usual = week && `En la simulación con costes, una semana normal acaba en ${week[1]} (entre ${week[0]} y ${week[2]}).`;
+  $("robot-verdict").textContent = `Desde el ${when(d.since)}: ${all.candles} velas comprobadas con los precios del bróker. ${all.candles < 100 ? "Aún son pocas para sacar conclusiones." : `El ${percent(all.coverage)} cerró dentro del rango (objetivo: 77,5 %) y la dirección acertó el ${percent(all.direction)}.`} ${usual ?? ""}`;
+  $("robot-net").textContent = d.equity === null ? "–" : money(d.equity - d.start_balance);
+  $("robot-net").className = change < 0 ? "down" : change > 0 ? "up" : "";
+  $("robot-percent").textContent = d.equity === null ? "" : `${change < 0 ? "−" : "+"}${plain(Math.abs(change))} % de la cuenta`;
+  $("robot-trades").textContent = all.trades;
+  $("robot-winners").textContent = all.trades ? `${percent(all.winners)} con ganancia` : "";
+  const silent = d.last_seen === null || Date.now() - new Date(d.last_seen) > 15 * 60e3;
+  $("robot-seen").textContent = d.last_seen ? when(d.last_seen) : "–";
+  $("robot-note").textContent = d.note || (silent ? "sin noticias del robot: comprueba que sigue en marcha" : "en marcha");
+  const row = (name, s) => [name, s.candles, percent(s.coverage), percent(s.direction), points(s.spread), points(s.slippage), s.trades, money(s.costs), money(s.net)];
+  fillTable("robot-symbols", [...Object.entries(d.symbols).map(([name, s]) => row(name, s)), row("Todos", all)]);
+  fillTable("robot-rows", d.trades.map((t) => [when(t.closed_at), t.symbol, t.side === "buy" ? "▲ Compra" : "▼ Venta", number(t.entry), number(t.close), money(t.net)]));
+  $("robot-curve").hidden = d.curve.length < 2;
+  if (d.curve.length > 1) equityChart($("robot-curve"), d.curve, d.start_balance, { number, date: when }, currency);
+}
+
+function loadRobot() {
+  getJSON("/api/robot").then(renderRobot).catch((e) => console.error(e));
+}
+
 async function loadPrediction() {
   predictRequest?.abort();
   const { signal } = predictRequest = new AbortController();
@@ -310,6 +338,8 @@ try {
 } catch (e) {
   showError("error", e.message);
 }
+loadRobot();
+setInterval(loadRobot, 60e3);
 getJSON("/api/news-effect").then(renderNewsEffect).catch((e) => console.error(e));
 document.querySelector("[name=interval][value='1d']").checked = true;
 setPeriods();

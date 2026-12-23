@@ -1,7 +1,7 @@
 import json
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -11,8 +11,9 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
-from src import journal
+from src import journal, robot
 from src.journal import HISTORY_DAYS
 from src.live_data import LiveDataProvider
 from src.news_db import connect
@@ -203,6 +204,68 @@ def news_effect():
     with connect() as db:
         live = journal.progress(db)
     return {"study": json.loads(study.read_text(encoding="utf-8")) if study.exists() else None, "live": live}
+
+
+class SignalRequest(BaseModel):
+    symbol: str = Field(pattern=r"^[A-Za-z0-9._#&/ \-]{1,30}$")
+    bars: list[tuple[int, float, float, float, float, float]] = Field(max_length=6000)
+    bid: float = Field(gt=0)
+    ask: float = Field(gt=0)
+    threshold: float = Field(ge=0.5, le=1)
+    backtest: bool = False  # las pruebas con el histórico de cTrader no se anotan
+
+
+class Trade(BaseModel):
+    position_id: int
+    symbol: str
+    side: Literal["buy", "sell"]
+    opened_at: str
+    closed_at: str
+    entry: float
+    close: float
+    expected: float | None = None
+    gross: float
+    costs: float
+    net: float
+
+
+class StatusRequest(BaseModel):
+    balance: float
+    equity: float
+    currency: str = Field(max_length=10)
+    note: str = Field(default="", max_length=200)
+    trades: list[Trade] = Field(default=[], max_length=500)
+
+
+@contextmanager
+def robot_db():
+    with connect() as db:
+        db.executescript(robot.SCHEMA)
+        yield db
+
+
+@app.post("/api/robot/signal")
+def robot_signal(request: SignalRequest):
+    """El robot de cTrader pregunta al abrir cada vela qué hacer."""
+    try:
+        with robot_db() as db:
+            return robot.signal(db, request.symbol, request.bars, request.bid, request.ask, request.threshold, save=not request.backtest)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/api/robot/status")
+def robot_status(request: StatusRequest):
+    with robot_db() as db:
+        robot.save_trades(db, [t.model_dump() for t in request.trades])
+        robot.save_status(db, request.balance, request.equity, request.currency, request.note)
+    return {"ok": True}
+
+
+@app.get("/api/robot")
+def robot_report():
+    with robot_db() as db:
+        return robot.report(db)
 
 
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

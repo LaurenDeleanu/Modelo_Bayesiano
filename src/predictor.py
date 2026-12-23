@@ -116,6 +116,7 @@ def forecast(df, last_open=False):
     price = float(df["Close"].iloc[-1])
     low, high = f.quantile(CENTRAL_95[0]), f.quantile(CENTRAL_95[1])
     return {
+        "price": price,
         "predicted_price": price * float(np.exp(f.mean)),
         "confidence_interval": price * f.std,
         "range": [price * float(np.exp(q)) for q in (-half, half)],

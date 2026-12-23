@@ -61,8 +61,8 @@ section { background: var(--surface); border: 1px solid var(--grid); border-radi
 .figures .main-figure strong { font-size: 30px; line-height: 1.2; }
 .figures .main-figure p:first-of-type { font-size: 15px; color: var(--ink); }
 
-#direction.up { color: var(--up-text); }
-#direction.down { color: var(--down-text); }
+#direction.up, #robot-net.up { color: var(--up-text); }
+#direction.down, #robot-net.down { color: var(--down-text); }
 #outcomes { display: flex; gap: 2px; height: 28px; margin-top: 12px; border-radius: 4px; overflow: hidden; }
 #outcomes div { flex: 0 1 0; }
 #outcomes .down-out, .down-out::before { background: var(--down); }
@@ -93,18 +93,20 @@ section { background: var(--surface); border: 1px solid var(--grid); border-radi
 #tooltip b { color: var(--ink); font-variant-numeric: tabular-nums; }
 
 select { padding: 5px 8px; margin-left: 6px; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; color: var(--ink); }
-#verdict, #effect-verdict, #record-verdict { margin: 12px 0; max-width: 72ch; }
+#verdict, #effect-verdict, #record-verdict, #robot-verdict { margin: 12px 0; max-width: 72ch; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--grid); text-align: right; }
 th:first-child, td:first-child { text-align: left; }
 th { font-size: 13px; font-weight: 400; color: var(--ink-2); }
 details { margin: 12px 0; }
 summary { cursor: pointer; }
-:is(#rows, #record-rows) :is(td, th) { white-space: nowrap; padding-left: 12px; }
-:is(#rows, #record-rows) :is(td, th):first-child { padding-left: 0; }
-#rows, #record-rows { border-collapse: separate; border-spacing: 0; }
-:is(#rows, #record-rows) th { position: sticky; top: 0; background: var(--surface); }
+:is(#rows, #record-rows, #robot-symbols, #robot-rows) :is(td, th) { white-space: nowrap; padding-left: 12px; }
+:is(#rows, #record-rows, #robot-symbols, #robot-rows) :is(td, th):first-child { padding-left: 0; }
+#rows, #record-rows, #robot-symbols, #robot-rows { border-collapse: separate; border-spacing: 0; }
+:is(#rows, #record-rows, #robot-symbols, #robot-rows) th { position: sticky; top: 0; background: var(--surface); }
 #rows .outside td:nth-child(6) { font-weight: 600; }
+#robot .chart { min-height: 220px; }
+#robot .note { margin-top: 12px; }
 #effect { margin-bottom: 12px; }
 .scroll { max-height: 320px; overflow: auto; }
 
@@ -130,10 +132,10 @@ summary { cursor: pointer; }
   nav small, .group { display: none; }
   main { padding: 20px 16px; }
   section { padding: 16px; }
-  #rows, #record-rows, :is(#rows, #record-rows) th { font-size: 12px; }
-  :is(#rows, #record-rows) :is(td, th) { padding-right: 0; padding-left: 4px; }
-  :is(#rows, #record-rows) :is(td, th):first-child { padding-left: 0; }
-  :is(#rows, #record-rows) td:last-child { white-space: normal; }
+  #rows, #record-rows, #robot-symbols, #robot-rows, :is(#rows, #record-rows, #robot-symbols, #robot-rows) th { font-size: 12px; }
+  :is(#rows, #record-rows, #robot-symbols, #robot-rows) :is(td, th) { padding-right: 0; padding-left: 4px; }
+  :is(#rows, #record-rows, #robot-symbols, #robot-rows) :is(td, th):first-child { padding-left: 0; }
+  :is(#rows, #record-rows, #robot-symbols, #robot-rows) td:last-child { white-space: normal; }
   #rows :is(td, th):is(:nth-child(2), :nth-child(3)), #record-rows :is(td, th):is(:nth-child(3), :nth-child(4)) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

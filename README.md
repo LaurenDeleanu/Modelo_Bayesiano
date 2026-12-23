@@ -28,11 +28,13 @@ Pruebas: `.venv\Scripts\python -m pytest tests`
 - `src/range_model.py`: rango del 77,5 %, con el motor bayesiano y el HAR.
 - `src/direction.py`: dirección más probable.
 - `src/predictor.py`: predicción y evaluación vela a vela.
+- `src/robot.py`, `ctrader/PredictorBayesiano.cs`: decisiones y registro de la prueba en cuenta demo, y el robot de cTrader.
 - `src/live_data.py`, `src/fetch_news.py`: precios y noticias de Yahoo Finance.
 - `src/sentiment_model.py`, `src/train_kaggle.py`: clasificador de titulares. Se reentrena solo si el modelo guardado falta o no es compatible.
 - `src/journal.py`: registro de noticias, predicciones y resultados.
 - `src/news_db.py`, `src/news_effect.py`: base de datos de noticias y medida de su efecto.
 - `scripts/range_study.py`, `scripts/hour_study.py`: estudios con los que se ajustó el ancho del rango y se añadió la hora del día.
+- `scripts/trading_study.py`: simulación del robot con costes.
 - `scripts/import_news.py`, `scripts/news_study.py`: importación del histórico y estudio.
 - `tests/`: pruebas automáticas, sin conexión.
 
@@ -45,6 +47,10 @@ Pruebas: `.venv\Scripts\python -m pytest tests`
 `.venv\Scripts\python -m scripts.direction_study` compara nueve motores de dirección y actualiza el que usa la web. Resultados, en [docs/estudio_direccion.md](docs/estudio_direccion.md).
 
 Con la web abierta, el registro guarda cada cuarto de hora la dirección y el rango de los 9 activos en 1 hora y 15 minutos. Las velas diarias se guardan también con `registrar_noticias.bat`, sin abrir la web.
+
+## Prueba en cuenta demo
+
+Un robot de cTrader opera en una cuenta demo con estas predicciones, y la web enseña el resultado, los costes reales y los aciertos. En la simulación con costes pierde un poco: la prueba sirve para medir la ejecución, no para ganar dinero. Instalación y protecciones: [docs/robot_ctrader.md](docs/robot_ctrader.md).
 
 ## Patrones de velas
 

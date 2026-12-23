@@ -132,3 +132,14 @@ export function lineChart(host, series, format) {
       ["Cierre real", format.number(s.actual)], ["Resultado", format.outcome(s)]];
   });
 }
+
+export function equityChart(host, points, start, format, currency) {
+  const f = frame(host, `Valor de la cuenta demo, de ${format.number(start)} a ${format.number(points.at(-1).equity)} ${currency}`, {
+    values: [start, ...points.map((p) => p.equity)], height: 220, plotBottom: 185, right: 84, count: points.length, format,
+  });
+  const { svg, x, y, x0, x1 } = f;
+  el(svg, "line", { x1: x0, x2: x1, y1: y(start), y2: y(start), stroke: "var(--ink-2)", "stroke-dasharray": "4 4" });
+  el(svg, "path", { d: points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.equity).toFixed(1)}`).join(""), fill: "none", stroke: "var(--blue)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  dateAxis(svg, points.map((p) => p.t), x, x1, 208, format);
+  hover(f, points.length, 8, 185, (i) => [["", format.date(points[i].t)], ["Valor de la cuenta", `${format.number(points[i].equity)} ${currency}`], ["Saldo inicial", format.number(start)]]);
+}
