@@ -1,8 +1,8 @@
 # Predictor Bayesiano
 
-Aplicación web que predice el cierre de la próxima vela de un activo. Dice entre qué precios es probable que cierre (rangos del 68 % y del 95 %), no hacia dónde irá: en las pruebas, la dirección no superó al azar. Usa un motor bayesiano que aprende la volatilidad de cada activo y cómo influye el volumen. Las noticias se muestran y se registran, pero no alteran la predicción (ver más abajo).
+Aplicación web que predice el cierre de la próxima vela de un activo. Dice entre qué precios es probable que cierre (rangos del 77,5 % y del 95 %) y cuál es la dirección más probable. El rango combina un motor bayesiano, que aprende la volatilidad de cada activo, con un modelo HAR. Las noticias se muestran y se registran, pero no alteran la predicción (ver más abajo).
 
-El rango está bien calibrado; la dirección (sube o baja) no supera al azar. La propia web muestra la evaluación de cada activo.
+El rango está bien calibrado. La dirección (sube o baja) es orientativa: su ventaja sobre el azar es mínima. La web muestra la evaluación de cada activo y un registro que compara cada predicción con lo que ocurrió.
 
 Proyecto experimental: no es asesoramiento financiero.
 
@@ -25,14 +25,26 @@ Pruebas: `.venv\Scripts\python -m pytest tests`
 - `api.py`: servidor FastAPI. Sirve la web y la API (documentada en `/docs`).
 - `web/`: interfaz en HTML, CSS y JavaScript, sin compilación.
 - `src/return_engine.py`: motor bayesiano sobre rendimientos.
+- `src/range_model.py`: rango del 77,5 %, con el motor bayesiano y el HAR.
+- `src/direction.py`: dirección más probable.
 - `src/predictor.py`: predicción y evaluación vela a vela.
 - `src/live_data.py`, `src/fetch_news.py`: precios y noticias de Yahoo Finance.
 - `src/sentiment_model.py`, `src/train_kaggle.py`: clasificador de titulares. Se reentrena solo si el modelo guardado falta o no es compatible.
-- `src/journal.py`: registro diario de noticias, predicciones y resultados.
+- `src/journal.py`: registro de noticias, predicciones y resultados.
 - `src/news_db.py`, `src/news_effect.py`: base de datos de noticias y medida de su efecto.
-- `scripts/range_study.py`, `scripts/hour_study.py`: estudios con los que se ajustó el ancho del rango del 68 % y se añadió la hora del día.
+- `scripts/range_study.py`, `scripts/hour_study.py`: estudios con los que se ajustó el ancho del rango y se añadió la hora del día.
 - `scripts/import_news.py`, `scripts/news_study.py`: importación del histórico y estudio.
 - `tests/`: pruebas automáticas, sin conexión.
+
+## Comparación de motores
+
+`.venv\Scripts\python -m scripts.engine_study` enfrenta al motor actual con los que usan los profesionales (EWMA, GARCH, HAR, árboles de decisión y mezclas). Resultados y fuentes, en [docs/estudio_motores.md](docs/estudio_motores.md).
+
+## Dirección
+
+`.venv\Scripts\python -m scripts.direction_study` compara nueve motores de dirección y actualiza el que usa la web. Resultados, en [docs/estudio_direccion.md](docs/estudio_direccion.md).
+
+Con la web abierta, el registro guarda cada cuarto de hora la dirección y el rango de los 9 activos en 1 hora y 15 minutos. Las velas diarias se guardan también con `registrar_noticias.bat`, sin abrir la web.
 
 ## Patrones de velas
 

@@ -11,7 +11,7 @@ const WINDOW = 120;
 const DEFAULT_PERIOD = { "1d": 365, "1h": 90, "15m": 30 };
 
 const view = { ticker: "KO", interval: "1d", names: {}, prediction: null, backtest: null };
-let predictRequest, backtestRequest;
+let predictRequest, backtestRequest, recordRequest;
 
 const number = (v) => {
   const digits = Math.abs(v) >= 10 || v === 0 ? 2 : 4;
@@ -19,7 +19,7 @@ const number = (v) => {
 };
 const plain = (v) => v.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${number(Math.abs(v))}`;
-const percent = (v) => v === null ? "–" : `${(v * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 })} %`;
+const percent = (v) => v === null ? "–" : `${(v * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 })}\u00a0%`;
 const compact = (v) => v.toLocaleString("es-ES", { notation: "compact", maximumFractionDigits: 1 });
 
 // Las velas diarias se rotulan con la fecha de su mercado, sin convertirla a la hora local.
@@ -33,6 +33,10 @@ function date(iso, full = false) {
 const spread = (s) => (s.high - s.low) / 2 / s.prev * 100;
 const outcome = (s) => s.actual > s.high ? `Por encima, ${signed(s.actual - s.high)}` : s.actual < s.low ? `Por debajo, ${signed(s.actual - s.low)}` : "Dentro";
 const format = { number, date, compact, outcome };
+const side = (probUp) => probUp > 0.5 ? "▲ Sube" : "▼ Baja";
+const odds = (probUp) => Math.max(probUp, 1 - probUp);
+const went = (from, to) => to > from ? "▲ Subió" : to < from ? "▼ Bajó" : "Igual";
+const hit = (s) => s.actual === s.prev ? "–" : (s.prob_up > 0.5) === (s.actual > s.prev) ? "✓ Acertó" : "✗ Falló";
 
 async function getJSON(url, signal) {
   let response;
@@ -53,17 +57,40 @@ function showError(id, message) {
 }
 
 function renderPrediction(d) {
-  const [down, up] = d.range_68.map((v) => (v / d.current_price - 1) * 100);
+  const [down, up] = d.range.map((v) => (v / d.current_price - 1) * 100);
   const move = (v) => `${v < 0 ? "−" : "+"}${plain(Math.abs(v))} %`;
-  $("range").textContent = d.range_68.map(number).join(" – ");
-  $("range-68").textContent = `Con un 68 % de probabilidad: de ${move(down)} a ${move(up)}`;
+  $("range").textContent = d.range.map(number).join(" – ");
+  $("range-main").textContent = `Con un ${percent(d.range_level)} de probabilidad: de ${move(down)} a ${move(up)}`;
   $("range-95").textContent = `Con un 95 %: de ${number(d.range_95[0])} a ${number(d.range_95[1])}`;
-  $("prob-up").textContent = percent(d.prob_up);
+  $("direction").textContent = side(d.prob_up);
+  $("direction").className = d.prob_up > 0.5 ? "up" : "down";
+  const edge = odds(d.prob_up) - 0.5;
+  $("direction-odds").textContent = `Probabilidad: ${percent(odds(d.prob_up))}. ${edge < 0.02 ? "Casi a cara o cruz." : edge < 0.05 ? "Ventaja muy pequeña." : "Ventaja pequeña."}`;
+  // Fuera del rango acierta lo mismo que dentro, así que la dirección se reparte igual en ambos casos.
+  const out = 1 - d.range_level, p = d.prob_up;
+  const parts = [
+    ["down-out", `Baja más de un ${plain(Math.abs(down))} %`, out * (1 - p)], ["down-in", "Baja, dentro del rango", d.range_level * (1 - p)],
+    ["up-in", "Sube, dentro del rango", d.range_level * p], ["up-out", `Sube más de un ${plain(up)} %`, out * p]];
+  $("outcomes").replaceChildren(...parts.map(([kind, , share]) => {
+    const part = document.createElement("div");
+    part.className = kind;
+    part.style.flexGrow = share;
+    return part;
+  }));
+  $("outcomes").setAttribute("aria-label", parts.map(([, label, share]) => `${label}: ${percent(share)}`).join(". "));
+  $("outcome-list").replaceChildren(...parts.map(([kind, label, share]) => {
+    const li = document.createElement("li"), value = document.createElement("b");
+    li.className = kind;
+    value.textContent = percent(share);
+    li.append(value, label);
+    return li;
+  }));
   $("last-label").textContent = d.last_candle_open ? "Precio actual" : "Último cierre";
   $("current").textContent = number(d.current_price);
   $("sentiment").textContent = d.news.length ? `${d.sentiment_label}, ${plain(d.sentiment_score)} de 5` : "Neutral";
   $("sentiment-note").textContent = !d.sentiment_available ? "modelo de sentimiento no disponible"
-    : d.news.length ? `${d.news.length} ${d.news.length === 1 ? "noticia" : "noticias"}; no altera la predicción` : "sin noticias recientes";
+    : !d.news.length ? "sin noticias recientes" : d.sentiment_label === "Neutral" ? "no apunta a ningún lado"
+    : (d.sentiment_label === "Alcista") === (d.prob_up > 0.5) ? "coincide con la dirección prevista" : "apunta al lado contrario de lo previsto";
   $("volume").textContent = `${plain(d.relative_volume)}×`;
   $("open-note").hidden = !d.last_candle_open;
   $("updated").textContent = `${d.ticker}, actualizado a las ${new Date(d.timestamp).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`;
@@ -94,25 +121,23 @@ function fillTable(id, rows) {
 }
 
 function renderBacktest(d) {
-  const m = d.metrics, gap = (m.rmse / m.naive_rmse - 1) * 100;
-  const size = `${plain(Math.abs(gap))} %`;
-  const versus = Math.abs(gap) < 1 ? "prácticamente igual que" : `un ${size} ${gap > 0 ? "más" : "menos"} que`;
+  const m = d.metrics, goal = d.range_level, always = m.up_rate >= 0.5 ? "sube" : "baja", alwaysHit = Math.max(m.up_rate, 1 - m.up_rate);
   // Solo se señala un desajuste mayor que el que daría el azar con esas velas.
-  const excess = m.coverage_68 - 0.68, tolerance = Math.max(0.03, 2 * Math.sqrt(0.68 * 0.32 / m.candles));
+  const excess = m.coverage - goal, tolerance = Math.max(0.025, 2 * Math.sqrt(goal * (1 - goal) / m.candles));
   const fit = Math.abs(excess) <= tolerance ? "lo esperado" : excess > 0 ? "fue algo más ancho de lo necesario" : "se quedó corto";
   const spreads = d.series.map(spread).sort((a, b) => a - b), at = (p) => plain(spreads[Math.round(p * (spreads.length - 1))]);
-  $("verdict").textContent = !Number.isFinite(gap) ? "El precio no se movió en este periodo."
-    : `En ${m.candles} velas, el ${percent(m.coverage_68)} de los cierres cayó dentro del rango previsto del 68 %: ${fit}. El rango no dice hacia dónde irá el precio: ahí el modelo se equivoca ${versus} suponer que la próxima vela cerrará igual que la anterior.`;
+  $("verdict").textContent = m.up_rate === null ? "El precio no se movió en este periodo."
+    : `En ${m.candles} velas, el ${percent(m.coverage)} de los cierres cayó dentro del rango previsto del ${percent(goal)}: ${fit}. La dirección acertó el ${percent(m.directional_accuracy)} de las veces; decir siempre «${always}» habría acertado el ${percent(alwaysHit)}.`;
+  $("direction-record").textContent = m.up_rate === null ? "" : `En ${$("days").selectedOptions[0].text} acertó el ${percent(m.directional_accuracy)} de las velas; decir siempre «${always}», el ${percent(alwaysHit)}.`;
   fillTable("metrics", [
-    ["Cierres dentro del rango del 68 %", percent(m.coverage_68), "68 %"],
+    ["Cierres dentro del rango del 77,5 %", percent(m.coverage), percent(goal)],
     ["Cierres dentro del rango del 95 %", percent(m.coverage_95), "95 %"],
-    ["Movimiento previsto habitual (68 %)", `±${at(0.5)} %`, `entre ±${at(0.05)} % y ±${at(0.95)} % según el momento`],
-    ["Error del centro del rango (RMSE)", number(m.rmse), `${number(m.naive_rmse)} repitiendo el último cierre`],
-    ["Acierto de dirección", percent(m.directional_accuracy), m.up_rate === null ? "–" : `${percent(Math.max(m.up_rate, 1 - m.up_rate))} diciendo siempre «${m.up_rate >= 0.5 ? "sube" : "baja"}»`],
+    ["Movimiento previsto habitual (77,5 %)", `±${at(0.5)} %`, `entre ±${at(0.05)} % y ±${at(0.95)} % según el momento`],
+    ["Acierto de dirección", percent(m.directional_accuracy), m.up_rate === null ? "–" : `${percent(alwaysHit)} diciendo siempre «${always}»`],
     ["AUC de dirección", m.auc === null ? "–" : plain(m.auc), "0,50 al azar"],
   ]);
   const rows = d.series.toReversed();
-  fillTable("rows", rows.map((s) => [date(s.t, true), number(s.prev), `±${plain(spread(s))} %`, `${number(s.low)} – ${number(s.high)}`, number(s.actual), outcome(s)]));
+  fillTable("rows", rows.map((s) => [date(s.t, true), number(s.prev), `±${plain(spread(s))} %`, `${number(s.low)} – ${number(s.high)}`, number(s.actual), outcome(s), `${side(s.prob_up)}: ${hit(s)}`]));
   rows.forEach((s, i) => $("rows").tBodies[0].rows[i].classList.toggle("outside", s.actual < s.low || s.actual > s.high));
   const last = Math.max(0, d.series.length - WINDOW);
   $("window").hidden = last === 0;
@@ -143,9 +168,48 @@ function renderNewsEffect({ study, live }) {
   ]);
   $("effect-note").textContent = `σ es el movimiento típico diario del activo; entre paréntesis, el margen de error del 95 %. Histórico: ${study.headlines.toLocaleString("es-ES")} titulares de ${study.tickers.length} acciones estables, ${study.from.slice(0, 4)}-${study.to.slice(0, 4)} (cifras del periodo de verificación, desde ${study.split.slice(0, 4)}). Fuente: FNSPID, uso no comercial.`;
   $("journal-note").textContent = live.since
-    ? `Registro propio desde el ${new Date(live.since).toLocaleDateString("es-ES")}: ${live.news.toLocaleString("es-ES")} noticias y ${live.predictions} predicciones, ${live.resolved} ya comprobadas${live.resolved ? ` (${percent(live.coverage_68)} dentro del rango del 68 %)` : ""}.`
+    ? `Comprobación con noticias propias desde el ${new Date(live.since).toLocaleDateString("es-ES")}: ${live.news.toLocaleString("es-ES")} noticias y ${live.predictions} velas diarias, ${live.resolved} ya cerradas.`
     : "El registro propio aún está vacío: se llena mientras la aplicación está abierta.";
   $("news-effect").hidden = false;
+}
+
+function renderRecord(d) {
+  const all = d.all, mine = d.ticker, enough = all.candles >= 100 && all.days >= 5;
+  const beats = all.hit - all.margin > 0.5 && all.hit > Math.max(all.up_rate, 1 - all.up_rate);
+  $("record-verdict").textContent = !d.since
+    ? "Todavía no hay predicciones guardadas en esta temporalidad. Se guardan solas mientras la aplicación está abierta."
+    : !enough ? `Aún no se puede juzgar: hay ${all.candles} predicciones comprobadas en ${all.days ?? 0} ${all.days === 1 ? "día" : "días"} y hacen falta al menos 100 en 5 días. Con una ventaja tan pequeña, una conclusión firme necesita miles.`
+    : `La dirección ha acertado el ${percent(all.hit)} de ${all.candles.toLocaleString("es-ES")} velas (margen: ±${percent(all.margin)}). ${beats ? "Es mejor que el azar." : "No se distingue del azar."}`;
+  const score = (s) => s.candles ? `${percent(s.hit)} (${s.candles} ${s.candles === 1 ? "vela" : "velas"})` : "–";
+  const row = (label, value) => [label, value(mine), value(all)];
+  $("record-ticker").textContent = view.ticker;
+  fillTable("record-summary", [
+    row("Aciertos de dirección", score),
+    row("Aciertos que prometía el modelo", (s) => s.candles ? percent(s.promised) : "–"),
+    row("Aciertos diciendo siempre «sube»", (s) => s.candles ? percent(s.up_rate) : "–"),
+    ...(view.interval === "1d" ? [row("Aciertos siguiendo el sentimiento de las noticias", (s) => score(s.news))] : []),
+    row("Cierres dentro del rango del 77,5 %", (s) => s.resolved ? percent(s.coverage) : "–"),
+    row("Pendientes de que cierre la vela", (s) => String(s.pending)),
+  ]);
+  fillTable("record-rows", d.rows.map((s) => {
+    const done = s.actual !== null, inside = s.actual >= s.low && s.actual <= s.high;
+    return [done ? date(s.t, true) : `Siguiente a ${date(s.base, true)}`, `${side(s.prob_up)} (${percent(odds(s.prob_up))})`, `${number(s.low)} – ${number(s.high)}`,
+      done ? number(s.actual) : "Pendiente", done ? went(s.prev, s.actual) : "–", done ? hit(s) : "–", done ? (inside ? "✓ Dentro" : "✗ Fuera") : "–"];
+  }));
+  $("record-rows").closest("details").hidden = !d.rows.length;
+}
+
+async function loadRecord() {
+  recordRequest?.abort();
+  const { signal } = recordRequest = new AbortController();
+  $("record").classList.add("loading");
+  try {
+    renderRecord(await getJSON(`/api/record/${encodeURIComponent(view.ticker)}?interval=${view.interval}`, signal));
+    $("record").classList.remove("loading");
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    $("record-verdict").textContent = e.message;
+  }
 }
 
 async function loadPrediction() {
@@ -175,6 +239,7 @@ async function loadBacktest() {
   showError("backtest-error", "");
   $("backtest-body").classList.add("loading");
   $("verdict").textContent = "Evaluando…";
+  $("direction-record").textContent = "";
   try {
     view.backtest = await getJSON(`/api/backtest/${encodeURIComponent(view.ticker)}?interval=${view.interval}&days=${$("days").value}`, signal);
     $("backtest-body").hidden = false;
@@ -200,6 +265,7 @@ function select(ticker) {
   document.querySelectorAll("nav button").forEach((b) => b.toggleAttribute("aria-current", b.dataset.ticker === ticker));
   loadPrediction();
   loadBacktest();
+  loadRecord();
 }
 
 $("search").addEventListener("submit", (e) => {

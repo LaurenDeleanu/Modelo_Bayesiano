@@ -11,8 +11,8 @@ En intradía aprende además a qué horas se mueve más el activo (scripts/hour_
 Cada modelo pesa según lo bien que haya predicho las velas pasadas, así que nada se fija a mano
 por activo. La predicción es una mezcla de distribuciones t de Student.
 
-El rango del 68 % se corrige además con los aciertos recientes (`range_68`): los movimientos reales se apiñan
-más cerca de cero que la mezcla y sin corregir contenía cerca del 74 % de los cierres. El del 95 % ya acierta
+Los rangos centrales se corrigen además con los aciertos recientes (`central_range`): los movimientos reales se apiñan
+más cerca de cero que la mezcla y sin corregir el del 68 % contenía cerca del 74 % de los cierres. El del 95 % ya acierta
 lo debido y corregirlo lo empeora (scripts/range_study.py).
 """
 from collections import deque
@@ -29,7 +29,7 @@ VOLUME_EXPONENTS = (0.0, 0.25, 0.5)
 
 PRIOR_COEF_VAR = 0.05**2   # a priori la media explica muy poco: ~5 % de una desviación típica
 WEIGHT_MEMORY = 0.99       # olvido de los pesos, para poder cambiar de modelo con el tiempo
-RANGE_MEMORY = 1000        # velas recientes con las que se corrige el rango del 68 %
+RANGE_MEMORY = 1000        # velas recientes con las que se corrigen los rangos centrales
 RANGE_PRIOR = (np.arange(50) + 0.5) / 50  # equivale a 50 velas en las que el motor acierta justo lo debido
 SEASON_PRIOR_COUNT = 10    # fuerza de la creencia inicial "la hora del día no importa"
 GAP_PRIOR_COUNT = 5        # fuerza de la creencia inicial "un hueco no aporta volatilidad extra"
@@ -120,9 +120,9 @@ class ReturnEngine:
         sd = np.sqrt(self.var * scale2)
         return Forecast(self.weights, self.coef * x * sd, sd * np.sqrt(1 + self.coef_var * x**2), self.dof)
 
-    def range_68(self, forecast):
-        """Límites del rango que, visto lo ocurrido en las velas recientes, contiene el 68 % de los cierres."""
-        level = np.quantile(np.r_[RANGE_PRIOR, self.needed], 0.68)
+    def central_range(self, forecast, target):
+        """Límites del rango que, visto lo ocurrido en las velas recientes, contiene esa parte de los cierres."""
+        level = np.quantile(np.r_[RANGE_PRIOR, self.needed], target)
         return forecast.quantile((1 - level) / 2), forecast.quantile((1 + level) / 2)
 
     def update(self, r, relative_volume=1.0, gap=False, slot=None):

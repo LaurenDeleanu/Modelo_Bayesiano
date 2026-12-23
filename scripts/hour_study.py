@@ -44,7 +44,7 @@ def run(job):
         f = engine.predict(gaps[i], slots[i])
         rows[i, 0] = f.logpdf(returns[i])
         if recent[i]:
-            low, high = engine.range_68(f)
+            low, high = engine.central_range(f, 0.68)
             outside = max(low - returns[i], 0) + max(returns[i] - high, 0)
             rows[i, 1:] = high - low, outside == 0, high - low + 2 / 0.32 * outside
         engine.update(returns[i], volume[i], gaps[i], slots[i])

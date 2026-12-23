@@ -32,16 +32,21 @@
 
   <div id="prediction" aria-live="polite">
     <section class="figures">
-      <div class="main-figure"><h3>Rango previsto del próximo cierre</h3><strong id="range">–</strong><p id="range-68"></p><p id="range-95"></p></div>
+      <div class="main-figure"><h3>Rango previsto del próximo cierre</h3><strong id="range">–</strong><p id="range-main"></p><p id="range-95"></p></div>
+      <div class="main-figure"><h3>Dirección más probable</h3><strong id="direction">–</strong><p id="direction-odds"></p><p id="direction-record"></p></div>
       <div><h3 id="last-label">Último cierre</h3><strong id="current">–</strong></div>
-      <div><h3>Probabilidad de subir</h3><strong id="prob-up">–</strong><p>50 % equivale al azar</p></div>
-      <div><h3>Sentimiento</h3><strong id="sentiment">–</strong><p id="sentiment-note"></p></div>
+      <div><h3>Sentimiento de las noticias</h3><strong id="sentiment">–</strong><p id="sentiment-note"></p></div>
       <div><h3>Volumen relativo</h3><strong id="volume">–</strong><p>frente a la media de 20 velas</p></div>
     </section>
     <p id="open-note" class="note" hidden>La última vela sigue abierta: el motor no aprende de ella hasta que cierre. El rango es para la vela siguiente y parte del precio actual, que aún puede moverse.</p>
     <section>
+      <h3>Qué puede pasar en la próxima vela</h3>
+      <div id="outcomes" role="img"></div>
+      <ul id="outcome-list"></ul>
+    </section>
+    <section>
       <h3>Velas y rango previsto</h3>
-      <div class="legend"><span class="r68">Próximo cierre, 68 %</span><span class="r95">Próximo cierre, 95 %</span></div>
+      <div class="legend"><span class="r-main">Próximo cierre, 77,5 %</span><span class="r95">Próximo cierre, 95 %</span></div>
       <div id="candles" class="chart"></div>
     </section>
   </div>
@@ -55,11 +60,18 @@
     <p id="backtest-error" role="alert" hidden></p>
     <div id="backtest-body">
       <table id="metrics"><thead><tr><th>Métrica</th><th>Modelo</th><th>Referencia</th></tr></thead><tbody></tbody></table>
-      <div class="legend"><span class="actual">Cierre real</span><span class="range">Rango previsto (68 %)</span><span class="outside">Cierre fuera del rango</span></div>
+      <div class="legend"><span class="actual">Cierre real</span><span class="range">Rango previsto (77,5 %)</span><span class="outside">Cierre fuera del rango</span></div>
       <div id="lines" class="chart"></div>
       <label id="window">Recorrer el periodo <input type="range" id="position" min="0"><output id="window-dates" for="position"></output></label>
-      <details><summary>Ver los datos en tabla</summary><div class="scroll"><table id="rows"><thead><tr><th>Vela</th><th>Cierre anterior</th><th>Movimiento previsto</th><th>Rango del 68 %</th><th>Cierre real</th><th>Resultado</th></tr></thead><tbody></tbody></table></div></details>
+      <details><summary>Ver los datos en tabla</summary><div class="scroll"><table id="rows"><thead><tr><th>Vela</th><th>Cierre anterior</th><th>Movimiento previsto</th><th>Rango del 77,5 %</th><th>Cierre real</th><th>Resultado</th><th>Dirección</th></tr></thead><tbody></tbody></table></div></details>
     </div>
+  </section>
+
+  <section id="record">
+    <h3>Registro: lo previsto frente a la realidad</h3>
+    <p id="record-verdict"></p>
+    <table id="record-summary"><thead><tr><th>Predicciones guardadas antes de cada cierre</th><th id="record-ticker"></th><th>Todos los activos</th></tr></thead><tbody></tbody></table>
+    <details open><summary>Últimas predicciones de este activo</summary><div class="scroll"><table id="record-rows"><thead><tr><th>Vela</th><th>Se predijo</th><th>Rango del 77,5 %</th><th>Cierre real</th><th>Fue</th><th>Dirección</th><th>Rango</th></tr></thead><tbody></tbody></table></div></details>
   </section>
 
   <section>

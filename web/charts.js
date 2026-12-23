@@ -70,9 +70,9 @@ function hover({ svg, x, x0, slot, width }, count, top, bottom, rows) {
 
 export function candleChart(host, data, format) {
   const candles = data.candles.slice(-60);
-  const { range_68: r68, range_95: r95 } = data;
+  const { range, range_95: r95 } = data;
   const count = candles.length + 2; // hueco para la vela prevista
-  const f = frame(host, `Últimas ${candles.length} velas de ${data.ticker}. Próximo cierre: entre ${format.number(r68[0])} y ${format.number(r68[1])} con un 68 % de probabilidad`, {
+  const f = frame(host, `Últimas ${candles.length} velas de ${data.ticker}. Próximo cierre: entre ${format.number(range[0])} y ${format.number(range[1])} con un 77,5 % de probabilidad. Dirección más probable: ${data.prob_up > 0.5 ? "sube" : "baja"}`, {
     values: [...candles.flatMap((c) => [c.h, c.l]), ...r95],
     height: 430, plotBottom: 320, right: 76, count, format,
   });
@@ -91,14 +91,16 @@ export function candleChart(host, data, format) {
   });
 
   const px = x(count - 1.5);
-  el(svg, "rect", { x: x0, y: y(r68[1]), width: x1 - x0, height: y(r68[0]) - y(r68[1]), fill: "var(--blue)", "fill-opacity": 0.12 });
+  el(svg, "rect", { x: x0, y: y(range[1]), width: x1 - x0, height: y(range[0]) - y(range[1]), fill: "var(--blue)", "fill-opacity": 0.12 });
   el(svg, "line", { x1: px, x2: px, y1: y(r95[0]), y2: y(r95[1]), stroke: "var(--blue)", "stroke-width": 2 });
-  el(svg, "line", { x1: px, x2: px, y1: y(r68[0]), y2: y(r68[1]), stroke: "var(--blue)", "stroke-width": 6 });
+  el(svg, "line", { x1: px, x2: px, y1: y(range[0]), y2: y(range[1]), stroke: "var(--blue)", "stroke-width": 6 });
+  const rises = data.prob_up > 0.5;
+  el(svg, "text", { x: px, y: rises ? y(r95[1]) - 6 : y(r95[0]) + 16, "text-anchor": "middle", class: "arrow", style: `fill: var(--${rises ? "up" : "down"})` }, rises ? "▲" : "▼");
   // Los límites del rango sustituyen a los números del eje que taparían, y se separan si el rango es muy estrecho.
-  const middle = (y(r68[0]) + y(r68[1])) / 2, apart = Math.max(8, (y(r68[0]) - y(r68[1])) / 2);
+  const middle = (y(range[0]) + y(range[1])) / 2, apart = Math.max(8, (y(range[0]) - y(range[1])) / 2);
   svg.querySelectorAll(".tick").forEach((t) => { if (Math.abs(Math.abs(t.getAttribute("y") - 4 - middle) - apart) < 15) t.remove(); });
-  el(svg, "text", { x: x1 + 8, y: middle - apart + 4, class: "strong" }, format.number(r68[1]));
-  el(svg, "text", { x: x1 + 8, y: middle + apart + 4, class: "strong" }, format.number(r68[0]));
+  el(svg, "text", { x: x1 + 8, y: middle - apart + 4, class: "strong" }, format.number(range[1]));
+  el(svg, "text", { x: x1 + 8, y: middle + apart + 4, class: "strong" }, format.number(range[0]));
   el(svg, "text", { x: x0, y: 336 }, "Volumen");
   dateAxis(svg, candles.map((c) => c.t), x, x1, 420, format);
 
@@ -126,7 +128,7 @@ export function lineChart(host, series, format) {
   hover(f, series.length, 8, 285, (i) => {
     const s = series[i];
     return [["", format.date(s.t, true)], ["Cierre anterior", format.number(s.prev)],
-      ["Rango del 68 %", `${format.number(s.low)} – ${format.number(s.high)}`],
+      ["Rango del 77,5 %", `${format.number(s.low)} – ${format.number(s.high)}`],
       ["Cierre real", format.number(s.actual)], ["Resultado", format.outcome(s)]];
   });
 }

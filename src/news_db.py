@@ -41,6 +41,20 @@ CREATE TABLE IF NOT EXISTS predictions (
     news_count INTEGER,
     PRIMARY KEY (ticker, base_candle)
 );
+CREATE TABLE IF NOT EXISTS forecasts (  -- lo que enseña la web: rango del 77,5 % y dirección
+    ticker TEXT NOT NULL,
+    interval TEXT NOT NULL,
+    base_candle TEXT NOT NULL,    -- última vela cerrada; se predice el cierre de la siguiente
+    made_at TEXT NOT NULL,
+    base_close REAL NOT NULL,
+    low REAL NOT NULL, high REAL NOT NULL,
+    prob_up REAL NOT NULL,        -- más de 0,5: se predice que sube
+    -- Se rellenan cuando cierra la vela prevista:
+    target_candle TEXT,
+    actual_return REAL,           -- rendimiento logarítmico de cierre a cierre
+    sentiment REAL,               -- solo en diario: media de las noticias anteriores a su apertura
+    PRIMARY KEY (ticker, interval, base_candle)
+);
 """
 
 # Cómo nombra la prensa a cada activo. Las siglas se buscan respetando mayúsculas.

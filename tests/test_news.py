@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -57,6 +58,39 @@ def test_journal_uses_only_news_before_open(monkeypatch, tmp_path):
     assert (row["sentiment"], row["news_count"]) == (5, 1)
     assert row["actual_return"] == pytest.approx(np.log(full["Close"].iloc[-1] / full["Close"].iloc[-2]))
     assert row["actual_session"] == pytest.approx(np.log(1 / 0.99))
+
+
+def test_record_checks_direction_against_reality(monkeypatch, tmp_path):
+    """Cada predicción se guarda antes de su vela y se compara luego con lo que hizo el precio."""
+    path, full = tmp_path / "t.db", candles()
+    monkeypatch.setattr(journal.LiveDataProvider, "get_market_data", lambda self, days, interval: state)
+    for n, prob in ((70, 0.55), (71, 0.55), (72, 0.45)):
+        state = full.iloc[:n].copy()
+        state.attrs["last_open"] = False
+        monkeypatch.setattr(journal, "forecast", lambda df: {"range": [0.0, 1e9], "prob_up": prob})
+        assert journal.run_intraday(["KO"], path)["errors"] == []
+    state = full.iloc[:73].copy()
+    state.attrs["last_open"] = True  # la última vela sigue abierta: aún no cuenta
+    journal.run_intraday(["KO"], path)
+    with connect(path) as db:
+        record = journal.direction_record(db, "KO", "1h")
+    json.dumps(record, allow_nan=False)  # como lo envía la web
+    moves = np.sign(np.diff(full["Close"].iloc[69:72]))
+    assert record["ticker"]["candles"] == 2 and record["ticker"]["pending"] == 1 and record["ticker"]["coverage"] == 1
+    assert record["ticker"]["hit"] == pytest.approx((moves > 0).mean())
+    assert record["rows"][0]["actual"] is None
+    assert record["rows"][1]["actual"] == pytest.approx(full["Close"].iloc[71])
+
+
+def test_record_scores_news_direction(monkeypatch, tmp_path):
+    full = candles()
+    with connect(tmp_path / "t.db") as db:
+        journal.save_news(db, "KO", [{"title": "Coca-Cola good", "url": "u", "source": "X", "published_at": "2026-12-17T18:00:00+00:00"}], FakeModel(), "yahoo", False)
+        journal.record_forecast(db, "KO", "1d", full.iloc[:-1], {"range": [0.0, 1e9], "prob_up": 0.4})
+        assert journal.resolve_forecasts(db, "KO", "1d", full) == 1
+        summary = journal.direction_record(db, "KO", "1d")["all"]
+    rose = full["Close"].iloc[-1] > full["Close"].iloc[-2]
+    assert (summary["hit"], summary["news"]["hit"]) == (float(not rose), float(rose))
 
 
 def test_open_candle_is_not_recorded_as_base(monkeypatch, tmp_path):

@@ -13,16 +13,17 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 
 from src import journal
+from src.journal import HISTORY_DAYS
 from src.live_data import LiveDataProvider
 from src.news_db import connect
 from src.predictor import WARMUP, evaluate, forecast, sentiment_label, walk_forward
+from src.range_model import TARGET
 from src.sentiment_model import load_sentiment_model
 
 ROOT = Path(__file__).parent
 
 Interval = Literal["1d", "1h", "15m"]
-HISTORY_DAYS = {"1d": 1095, "1h": 180, "15m": 59}  # con lo que aprende el motor antes de predecir
-WARMUP_DAYS = {"1d": 365, "1h": 90, "15m": 20}     # historia previa al periodo evaluado
+WARMUP_DAYS = {"1d": 550, "1h": 90, "15m": 20}     # historia previa al periodo evaluado
 CHART_CANDLES = 60
 # Yahoo limita el histórico intradía: 730 días en 1h y 60 en 15m.
 MAX_BACKTEST_DAYS = {"1d": 3650, "1h": 729, "15m": 59}
@@ -44,13 +45,18 @@ state = {"sentiment": None}
 
 
 def journal_loop(stop):
-    """Actualiza el registro al arrancar y cada hora mientras el servidor siga abierto."""
-    while state["sentiment"] and not stop.is_set():
+    """Con el servidor abierto: velas intradía cada cuarto de hora; noticias y velas diarias, cada hora."""
+    turn = 0
+    while not stop.is_set():
         try:
-            print("Registro:", journal.run(state["sentiment"]))
+            print("Registro intradía:", journal.run_intraday([a["ticker"] for a in ASSETS]))
+            if turn % 4 == 0 and state["sentiment"]:
+                print("Registro diario:", journal.run(state["sentiment"]))
         except Exception as e:
             print(f"El registro ha fallado: {e!r}")
-        stop.wait(3600)
+        turn += 1
+        # Justo después de que cierre cada vela, con margen para que Yahoo la publique
+        stop.wait(900 - (time.time() - 60) % 900)
 
 
 @asynccontextmanager
@@ -168,18 +174,26 @@ def backtest(ticker: str, interval: Interval = "1d", days: int = Query(365, ge=5
     df = load_market(ticker, interval, history)
     if df.attrs["last_open"]:
         df = df.iloc[:-1]
-    _, steps = walk_forward(df, since=pd.Timestamp.now(tz=df.index.tz) - pd.Timedelta(days=days))
+    steps = walk_forward(df, since=pd.Timestamp.now(tz=df.index.tz) - pd.Timedelta(days=days))
     if len(steps) < WARMUP:
         raise HTTPException(422, f"Solo hay {len(steps)} velas de {ticker} en este periodo: no bastan para evaluarlo.")
     return {
         "ticker": ticker,
         "interval": interval,
         "metrics": evaluate(steps),
+        "range_level": TARGET,
         "series": [
-            {"t": i.isoformat(), "prev": r.prev, "actual": r.actual, "predicted": r.predicted, "low": r.low, "high": r.high}
+            {"t": i.isoformat(), "prev": r.prev, "actual": r.actual, "predicted": r.predicted, "low": r.low, "high": r.high, "prob_up": r.prob_up}
             for i, r in zip(steps.index, steps.itertuples())
         ],
     }
+
+
+@app.get("/api/record/{ticker}")
+def record(ticker: str, interval: Interval = "1d"):
+    """La dirección y el rango guardados antes de cada vela, frente a lo que ocurrió."""
+    with connect() as db:
+        return journal.direction_record(db, clean_ticker(ticker), interval)
 
 
 @app.get("/api/news-effect")
