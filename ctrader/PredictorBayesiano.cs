@@ -61,20 +61,39 @@ namespace cAlgo.Robots
 
             foreach (var name in SymbolList.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).Distinct())
             {
-                if (!Symbols.Exists(name))
+                if (Symbols.Exists(name))
                 {
-                    Print("{0} no existe en este bróker: se omite. Copia su nombre exacto de la lista de símbolos.", name);
+                    MarketData.GetBarsAsync(TimeFrame.Hour, name, bars => Loaded(name, bars, 0));
                     continue;
                 }
-                var bars = MarketData.GetBars(TimeFrame.Hour, name);
-                while (bars.Count <= Candles && bars.LoadMoreHistory() > 0) { }
-                _bars[name] = bars;
-                bars.BarOpened += args => { _pending.Add(name); Decide(name); };
-                Print("{0}: {1} velas cargadas.", name, bars.Count);
+                var similar = Symbols.Where(s => Alike(s, name)).Take(15).ToArray();
+                Print("{0} no existe en este bróker: se omite. {1}", name, similar.Length == 0
+                    ? "Copia su nombre exacto de la lista de símbolos." : "Nombres parecidos: " + string.Join(", ", similar));
             }
             Positions.Closed += args => { if (args.Position.Label == Mark) Report(); };
             Timer.Start(20);
             Report();
+        }
+
+        // Pide el histórico por partes y sin esperar parado: cTrader corta al robot si pasa un minuto bloqueado.
+        private void Loaded(string name, Bars bars, int before)
+        {
+            if (bars.Count <= Candles && bars.Count > before)
+            {
+                var count = bars.Count;
+                bars.LoadMoreHistoryAsync(args => Loaded(name, bars, count));
+            }
+            if (_bars.ContainsKey(name))
+                return;
+            _bars[name] = bars;
+            bars.BarOpened += args => { _pending.Add(name); Decide(name); };
+            Print("{0}: preparado, decidirá al abrirse la próxima vela.", name);
+        }
+
+        private static bool Alike(string symbol, string name)
+        {
+            return name.Length >= 3 && (symbol.IndexOf(name.Substring(0, 3), StringComparison.OrdinalIgnoreCase) >= 0
+                || !name.EndsWith("USD") && symbol.IndexOf(name.Substring(name.Length - 3), StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         protected override void OnTimer()

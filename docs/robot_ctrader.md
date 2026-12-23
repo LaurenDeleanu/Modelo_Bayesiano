@@ -24,12 +24,12 @@ El modelo acierta el rango, pero apenas distingue la dirección, y los costes se
 
 ## Puesta en marcha
 
-1. Instala cTrader para Windows desde [ctrader.com](https://ctrader.com/) o desde la web de tu bróker, inicia sesión y elige una cuenta **demo**. Con 10.000 o más de saldo caben mejor los tamaños mínimos.
+1. Instala cTrader para Windows desde [ctrader.com](https://ctrader.com/) o desde la web de tu bróker, inicia sesión y elige una cuenta **demo**. Con 50.000 € de saldo caben todos los mercados; con 1.000 € casi nada, porque el tamaño mínimo del bróker ya arriesga más del 0,1 %.
 2. Abre `run_system.bat` y deja la ventana abierta.
-3. En cTrader, entra en **Algo**, pulsa **New**, ponle el nombre `PredictorBayesiano` y elige C#.
-4. Borra el código de ejemplo, pega el contenido de `ctrader/PredictorBayesiano.cs` y compila con **Build**.
+3. En cTrader, entra en **Algo → cBots**, pulsa **Nuevo**, ponle el nombre `PredictorBayesiano` y elige C#.
+4. Borra el código de ejemplo, pega el contenido de `ctrader/PredictorBayesiano.cs` y compila con Ctrl+B.
 5. Añade una instancia **local** (icono de ordenador) en cualquier gráfico. En la nube no funciona, porque desde allí no se llega a tu ordenador.
-6. Revisa los símbolos: cada bróker usa sus nombres (el petróleo puede ser `XTIUSD`, `USOIL` o `WTI`). El robot omite los que no existan y lo dice en su registro.
+6. Revisa los símbolos: cada bróker usa sus nombres (el petróleo puede ser `XTIUSD`, `USOIL` o `WTI`). El robot omite los que no existan y propone en su registro nombres parecidos.
 7. Pulsa **Start cBot**. La sección «Prueba en cuenta demo de cTrader» aparece en la web en cuanto se conecta.
 
 Durante la prueba deja encendidos el ordenador (sin suspensión), cTrader y la aplicación.
@@ -59,4 +59,4 @@ El registro (**Log**) de la instancia explica cada decisión. Los casos más com
 
 ## Qué se ha comprobado
 
-El robot compila con la librería oficial `cTrader.Automate` 1.0.21 y se ha ejecutado contra la aplicación con un bróker simulado, incluidas las protecciones de la tabla, salvo el apagado del ordenador. Todavía no se ha ejecutado dentro de cTrader ni con un bróker de verdad.
+El robot compila con la librería de cTrader 5.10.37 y se ha ejecutado contra la aplicación con un bróker simulado, incluidas las protecciones de la tabla, salvo el apagado del ordenador. Dentro de cTrader arranca y conecta con la aplicación. Todavía no ha completado ninguna operación con un bróker de verdad.
