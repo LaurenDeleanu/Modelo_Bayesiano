@@ -12,11 +12,6 @@ class SentimentModel:
         self.vectorizer = TfidfVectorizer(max_features=1000, stop_words='english')
         self.model = RandomForestClassifier(n_estimators=100, random_state=42)
         
-class SentimentModel:
-    def __init__(self):
-        self.vectorizer = TfidfVectorizer(max_features=1000, stop_words='english')
-        self.model = RandomForestClassifier(n_estimators=100, random_state=42)
-        
     def train(self, news_df):
         """
         Entrena el modelo Random Forest con los títulos de las noticias.
@@ -80,6 +75,24 @@ class SentimentModel:
         # Nota: Asegurarse de que el texto de entrada esté limpio igual que los datos de entrenamiento
         X = self.vectorizer.transform(text_list)
         return self.model.predict(X)
+
+def load_sentiment_model():
+    """Carga el modelo guardado; si falta o es de otra versión de scikit-learn, lo reentrena (~1 s)."""
+    from src.train_kaggle import train_on_kaggle_dataset  # importa este módulo: evita el ciclo
+
+    data = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+    files = [os.path.join(data, name) for name in ("rf_model_kaggle.pkl", "tfidf_kaggle.pkl")]
+    model = SentimentModel()
+    try:
+        if model.load_model(*files):
+            model.predict_sentiment(["test"])
+            return model
+    except Exception as e:
+        print(f"Modelo de sentimiento incompatible ({e}). Reentrenando...")
+    train_on_kaggle_dataset(os.path.join(data, "financial sentiment.csv"), *files)
+    model = SentimentModel()
+    return model if model.load_model(*files) else None
+
 
 if __name__ == "__main__":
     # Cargar Dataset Silver

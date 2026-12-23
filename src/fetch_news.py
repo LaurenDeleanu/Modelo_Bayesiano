@@ -1,69 +1,56 @@
-import yfinance as yf
+from datetime import datetime, timedelta, timezone
+
 import pandas as pd
-from datetime import datetime, timedelta
+import yfinance as yf
+
+COLUMNS = ["datetime", "title", "source", "link", "clean_title"]
+
+
+def _parse_item(item):
+    """Normaliza una noticia de yfinance (formato actual anidado o el antiguo plano)."""
+    content = item.get("content")
+    if content:
+        published = pd.to_datetime(content.get("pubDate"), utc=True, errors="coerce")
+        url = content.get("canonicalUrl") or content.get("clickThroughUrl") or {}
+        source = (content.get("provider") or {}).get("displayName")
+        title, link = content.get("title"), url.get("url")
+    else:
+        published = pd.to_datetime(item.get("providerPublishTime"), unit="s", utc=True, errors="coerce")
+        source, title, link = item.get("publisher"), item.get("title"), item.get("link")
+
+    if not title or published is None or pd.isna(published):
+        return None
+    return {
+        "datetime": published,
+        "title": title,
+        "source": source or "Yahoo",
+        "link": link or "",
+        "clean_title": title,
+    }
+
+
+def _as_utc(value):
+    # Las fechas sin zona horaria se interpretan como hora local.
+    return pd.Timestamp(value.astimezone(timezone.utc))
+
 
 def fetch_news_by_daterange(topic, start_date, end_date):
     """
-    Obtiene noticias usando yfinance. 
-    Nota: El atributo .news de yfinance devuelve las noticias *más recientes*, no necesariamente 
-    históricas por rango de fechas de manera estricta. Obtendremos las últimas y filtraremos 
-    si es posible, o simplemente devolveremos las más recientes, ya que suele ser 
-    suficiente para predicciones en 'vivo'.
-    
-    El tema (topic) en este contexto se espera que sea un Ticker (ej. "KO stock" -> extraemos "KO")
+    Noticias recientes del ticker que encabeza `topic` ("KO stock" -> "KO").
+    Yahoo solo ofrece las últimas noticias: no sirve para reconstruir el histórico.
     """
-    try:
-        # Extraer ticker del tema si es posible (ej. "KO stock" -> "KO")
-        ticker_symbol = topic.split()[0].upper()
-        ticker = yf.Ticker(ticker_symbol)
-        
-        news_list = ticker.news
-        
-        if not news_list:
-            print(f"No se encontraron noticias para {ticker_symbol} a través de yfinance.")
-            return pd.DataFrame()
-            
-        # Parsear el formato de noticias de yfinance
-        # [{'uuid': '...', 'title': '...', 'publisher': '...', 'link': '...', 'providerPublishTime': ...}]
-        
-        processed_news = []
-        for item in news_list:
-            # Timestamp a fecha
-            pub_time = item.get('providerPublishTime', 0)
-            date = datetime.fromtimestamp(pub_time)
-            
-            # Filtrar por rango de fechas si es realmente necesario, pero usualmente lo más reciente es lo que queremos
-            if date >= start_date and date <= end_date + timedelta(days=1):
-                processed_news.append({
-                    'datetime': date,
-                    'title': item.get('title', ''),
-                    'source': item.get('publisher', 'Yahoo'),
-                    'link': item.get('link', '')
-                })
-                
-        df = pd.DataFrame(processed_news)
-        
-        # Agregar 'clean_title' por compatibilidad si se necesita en otro lugar
-        if not df.empty:
-             # Limpieza básica
-            df['clean_title'] = df['title'].astype(str)
-            
-        print(f"Se obtuvieron {len(df)} noticias para {ticker_symbol} usando yfinance.")
-        return df
+    ticker = topic.split()[0].upper()
+    items = yf.Ticker(ticker).get_news(count=100) or []
+    start, end = _as_utc(start_date), _as_utc(end_date)
+    rows = [row for row in map(_parse_item, items) if row and start <= row["datetime"] <= end]
+    return pd.DataFrame(rows, columns=COLUMNS)
 
-    except Exception as e:
-        print(f"Error al obtener noticias de yfinance para {topic}: {e}")
-        return pd.DataFrame()
 
 def fetch_historical_news(topic, days_back=30):
-    """
-    Wrapper para compatibilidad. yfinance solo ofrece noticias recientes limitadas.
-    """
+    """Wrapper por compatibilidad. yfinance solo ofrece noticias recientes limitadas."""
     end_date = datetime.now()
-    start_date = end_date - timedelta(days=days_back)
-    return fetch_news_by_daterange(topic, start_date, end_date)
+    return fetch_news_by_daterange(topic, end_date - timedelta(days=days_back), end_date)
+
 
 if __name__ == "__main__":
-    # Test
-    df = fetch_news_by_daterange("KO stock", datetime.now() - timedelta(days=5), datetime.now())
-    print(df.head())
+    print(fetch_historical_news("KO stock", 5))

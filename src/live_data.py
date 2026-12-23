@@ -1,80 +1,61 @@
-import yfinance as yf
+from datetime import datetime, timedelta, timezone
+
 import pandas as pd
-from datetime import datetime, timedelta
-from src.fetch_news import fetch_news_by_daterange # Corrected import
+import yfinance as yf
+
+from src.fetch_news import COLUMNS as NEWS_COLUMNS
+from src.fetch_news import fetch_news_by_daterange
+
+OHLCV = ["Open", "High", "Low", "Close", "Volume"]
+INTERVAL_LENGTH = {"1h": timedelta(hours=1), "15m": timedelta(minutes=15)}
+
 
 class LiveDataProvider:
     def __init__(self, ticker):
         self.ticker = ticker
-        
+
     def get_market_data(self, lookback_days=60, interval="1d"):
         """
-        Obtiene datos OHLCV recientes para "calentar" el Motor Bayesiano.
-        Devuelve un DataFrame con 'Close', 'Volume', 'RelativeVol'.
+        Velas OHLCV recientes más 'RelativeVol' (volumen / media de 20 velas).
+        df.attrs["last_open"] indica si la última vela sigue en curso.
         """
-        print(f"Obteniendo datos de mercado en vivo para {self.ticker} ({interval})...")
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=lookback_days)
-        
-        # Usar auto_adjust=True suele ser mejor para datos recientes
-        df = yf.download(self.ticker, start=start_date, end=end_date, interval=interval, progress=False, auto_adjust=True)
-        
+        end = datetime.now(timezone.utc)
+        # Ticker.history en lugar de yf.download: este último comparte estado global
+        # y mezcla resultados cuando el servidor atiende peticiones simultáneas.
+        source = yf.Ticker(self.ticker)
+        df = source.history(
+            start=end - timedelta(days=lookback_days),
+            end=end + timedelta(days=1),
+            interval=interval,
+            auto_adjust=True,
+        )
         if df.empty:
             raise ValueError(f"No se encontraron datos para {self.ticker}")
-            
-        # Estandarizar columnas
-        if isinstance(df.columns, pd.MultiIndex):
-            # Si es multi-índice (Precio, Ticker), eliminar el nivel del ticker
-            try:
-                df.columns = df.columns.droplevel(1)
-            except:
-                pass
-            
-        # Asegurar que tenemos las columnas necesarias para mplfinance (Open, High, Low, Close, Volume)
-        required_cols = ['Open', 'High', 'Low', 'Close', 'Volume']
-        
-        # Verificar columnas faltantes
-        for col in required_cols:
-            if col not in df.columns:
-                # Fallback o error
-                if col == 'Adj Close' and 'Close' in df.columns: continue
-                print(f"Advertencia: Falta la columna {col} en los datos")
-        
-        # Mantener todas las columnas relevantes
-        df = df[required_cols].copy()
-        
-        # Calcular Volumen Relativo
-        df['Vol_MA20'] = df['Volume'].rolling(window=20).mean()
-        df['RelativeVol'] = df['Volume'] / df['Vol_MA20']
-        df['RelativeVol'] = df['RelativeVol'].fillna(1.0)
-        
+
+        df = df[OHLCV].dropna(subset=["Open", "High", "Low", "Close"]).copy()
+        df["Vol_MA20"] = df["Volume"].rolling(window=20).mean()
+        df["RelativeVol"] = (df["Volume"] / df["Vol_MA20"]).fillna(1.0)
+        df.attrs["last_open"] = self._last_candle_open(df.index[-1], interval, source, end)
         return df
 
-    def get_latest_news(self):
-        """
-        Obtiene noticias de las últimas 24-48 horas.
-        """
-        print(f"Obteniendo últimas noticias para {self.ticker}...")
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=2) 
-        
-        topic = f"{self.ticker} stock"
-        
+    @staticmethod
+    def _last_candle_open(start, interval, source, now):
+        if interval in INTERVAL_LENGTH:
+            return bool(start + INTERVAL_LENGTH[interval] > now)
+        if start.date() < pd.Timestamp(now).tz_convert(start.tz).date():
+            return False
         try:
-            # Usar la nueva función de obtención por rango de fechas
-            news_df = fetch_news_by_daterange(topic, start_date, end_date)
-            # Asegurar que 'clean_title' existe para el modelo
-            if not news_df.empty:
-                # Realizar una limpieza básica aquí para evitar importaciones circulares o complejidad excesiva.
-                import re
-                def simple_clean(text):
-                    text = str(text).lower()
-                    text = re.sub(r'[^a-z0-9\s]', '', text)
-                    return text
-                
-                news_df['clean_title'] = news_df['title'].apply(simple_clean)
-                
-            return news_df
+            session_end = source.history_metadata["currentTradingPeriod"]["regular"]["end"]
+            return bool(now < pd.to_datetime(session_end, unit="s", utc=True)
+                        if isinstance(session_end, (int, float)) else now < session_end)
+        except (KeyError, TypeError):
+            return True
+
+    def get_latest_news(self, days=2):
+        """Noticias de las últimas 48 horas. Si Yahoo falla, devuelve una tabla vacía."""
+        end = datetime.now(timezone.utc)
+        try:
+            return fetch_news_by_daterange(f"{self.ticker} stock", end - timedelta(days=days), end)
         except Exception as e:
             print(f"Error al obtener noticias: {e}")
-            return pd.DataFrame(columns=['title', 'datetime'])
+            return pd.DataFrame(columns=NEWS_COLUMNS)
